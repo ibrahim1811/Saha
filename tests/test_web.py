@@ -299,6 +299,43 @@ async def test_daily_tasks_are_separate_and_failed_task_offers_penalties(client,
     assert partner["task"]["status"] == "penalty"
 
 
+async def test_daily_task_finished_status_cannot_be_changed_again(client, monkeypatch):
+    from app import web as web_mod
+
+    client.tg.bot_data["partner"] = dict(PARTNER)
+    monkeypatch.setattr(web_mod, "_now", lambda tz: datetime(2026, 11, 22, 8, 0, tzinfo=tz))
+
+    assert (await client.post("/api/daily-tasks", json={"action": "fail"}, headers=_auth(99))).status == 200
+    await client.post("/api/daily-tasks", json={"action": "penalty", "target": "partner", "index": 0}, headers=_auth())
+
+    again = await client.post("/api/daily-tasks", json={"action": "complete"}, headers=_auth(99))
+    assert again.status == 409
+    partner = await (await client.get("/api/daily-tasks", headers=_auth(99))).json()
+    assert partner["task"]["status"] == "penalty"
+
+
+async def test_daily_task_fail_is_saved_even_if_telegram_notice_fails(client, monkeypatch):
+    from telegram.error import TelegramError
+
+    from app import web as web_mod
+
+    client.tg.bot_data["partner"] = dict(PARTNER)
+    monkeypatch.setattr(web_mod, "_now", lambda tz: datetime(2026, 11, 22, 8, 0, tzinfo=tz))
+    client.tg.bot.send_message = AsyncMock(side_effect=TelegramError("blocked"))
+
+    failed = await client.post("/api/daily-tasks", json={"action": "fail"}, headers=_auth(99))
+    assert failed.status == 200
+    owner = await (await client.get("/api/daily-tasks", headers=_auth())).json()
+    assert owner["partner"]["status"] == "failed"
+
+    penalized = await client.post(
+        "/api/daily-tasks", json={"action": "penalty", "target": "partner", "index": 0}, headers=_auth()
+    )
+    assert penalized.status == 200
+    partner = await (await client.get("/api/daily-tasks", headers=_auth(99))).json()
+    assert partner["task"]["status"] == "penalty"
+
+
 def test_daily_task_and_penalty_pools_have_at_least_one_hundred_unique_options():
     from app import daily_tasks as daily_tasks_mod
 

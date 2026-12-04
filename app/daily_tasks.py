@@ -2,11 +2,12 @@ import hashlib
 import logging
 import random
 import re
-from datetime import date
+from datetime import date, timedelta
 
 log = logging.getLogger(__name__)
 START_HOUR = 7
 END_HOUR = 23
+KEEP_DAYS = 30
 
 TASK_POOL = [
     {"theme": "İletişim", "task": "{name}'e bugün en az 3 kez \"seninle konuşmak iyi geliyor\" diye hissettir.", "verification_steps": ["İlk kez içtenlikle söyledin", "İkinci kez içtenlikle söyledin", "Üçüncü kez içtenlikle söyledin"]},
@@ -323,6 +324,9 @@ def ensure_day(state: dict | None, today: date, owner_name: str, partner_name: s
     day_data = data.setdefault(day, {})
     day_data.setdefault("owner", select_task(today, "owner", partner_name))
     day_data.setdefault("partner", select_task(today, "partner", owner_name))
+    cutoff = (today - timedelta(days=KEEP_DAYS)).isoformat()
+    for old in [k for k in data if k < cutoff]:
+        del data[old]
     state["current"] = day
     return state
 

@@ -30,6 +30,13 @@ def test_fill_name_suffixes(template, name, expected):
     assert daily_tasks.fill_name(template, name) == expected
 
 
+def test_ensure_day_prunes_old_days():
+    today = date(2026, 12, 5)
+    state = {"days": {"2026-10-01": {}, "2026-11-20": {}}}
+    state = daily_tasks.ensure_day(state, today, "Kayra", "İlayda")
+    assert set(state["days"]) == {"2026-11-20", "2026-12-05"}
+
+
 @pytest.mark.parametrize("name", ["İlayda", "Kayra"])
 def test_selected_tasks_have_valid_suffixes(name):
     bad = re.compile(re.escape(name) + r"'(e|in|le|i)\b")

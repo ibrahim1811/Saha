@@ -619,6 +619,9 @@ async def daily_tasks_handler(request):
         raise ApiError(409, "Görev süresi 23:00'te sona erdi")
     if action in ("complete", "fail") and own.get("verification_steps"):
         raise ApiError(400, "Bu görev için ilerlemeyi karşı taraf doğruluyor")
+    if action in ("complete", "fail") and own["status"] != "pending":
+        raise ApiError(409, "Bu görev zaten sonuçlandı")
+    notice = None
     if action == "complete":
         own["status"] = "completed"
         own["outcome"] = "Tamamlandı"
@@ -627,7 +630,8 @@ async def daily_tasks_handler(request):
         own["outcome"] = "Yapamadı"
         own["penalty_options"] = daily_tasks.select_penalties(today, role)
         counter_role = "partner" if role == "owner" else "owner"
-        await _tg(request).bot.send_message(
+        notice = (
+            counter_role,
             p["id"] if counter_role == "partner" else d["cfg"].owner_id,
             f"Görevini yapamadı: {own['text']}\n"
             f"Ceza seçeneklerinden birini Görevler sekmesinden seçebilirsin.",
@@ -680,11 +684,13 @@ async def daily_tasks_handler(request):
         target["penalty"] = options[index]
         target["status"] = "penalty"
         target_id = d["cfg"].owner_id if target_role == "owner" else p["id"]
-        await _tg(request).bot.send_message(
-            target_id,
-            f"Karşı taraf cezanı seçti. Cezan bu: {target['penalty']}",
-        )
+        notice = (target_role, target_id, f"Karşı taraf cezanı seçti. Cezan bu: {target['penalty']}")
     await db.set_kv("daily_tasks", state)
+    if notice:
+        try:
+            await _tg(request).bot.send_message(notice[1], notice[2])
+        except TelegramError:
+            log.exception("Günlük görev bildirimi gönderilemedi (%s)", notice[0])
     own = day[role]
     return _json({"today": today.isoformat(), "task": own})
 
