@@ -1,6 +1,7 @@
 import hashlib
 import logging
 import random
+import re
 from datetime import date
 
 log = logging.getLogger(__name__)
@@ -255,14 +256,45 @@ def _seed(today: date, role: str) -> int:
     return int(hashlib.sha256(raw).hexdigest()[:16], 16)
 
 
+_VOWELS = "aıoueiöü"
+_NAME_SUFFIX = re.compile(r"\{name\}(?:'(e|in|le|i)(?!\w))?")
+
+
+def _lower_tr(text: str) -> str:
+    return text.replace("İ", "i").replace("I", "ı").lower()
+
+
+def _suffix(name: str, kind: str) -> str:
+    low = _lower_tr(name)
+    last = next((c for c in reversed(low) if c in _VOWELS), "e")
+    ends_vowel = low[-1:] in _VOWELS
+    back = last in "aıou"
+    if kind in ("e", "le"):
+        vowel = "a" if back else "e"
+        if kind == "e":
+            return ("y" if ends_vowel else "") + vowel
+        return ("y" if ends_vowel else "") + "l" + vowel
+    vowel = {"a": "ı", "ı": "ı", "o": "u", "u": "u", "e": "i", "i": "i", "ö": "ü", "ü": "ü"}[last]
+    if kind == "in":
+        return ("n" if ends_vowel else "") + vowel + "n"
+    return ("y" if ends_vowel else "") + vowel
+
+
+def fill_name(template: str, name: str) -> str:
+    def repl(m: re.Match) -> str:
+        kind = m.group(1)
+        return name if not kind else f"{name}'{_suffix(name, kind)}"
+    return _NAME_SUFFIX.sub(repl, template)
+
+
 def select_task(today: date, role: str, name: str) -> dict:
     rng = random.Random(_seed(today, role))
     item = rng.choice(TASK_POOL)
-    text = item["task"].replace("{name}", name)
+    text = fill_name(item["task"], name)
     task = {"theme": item["theme"], "text": text, "status": "pending", "outcome": None}
     if item.get("verification_steps"):
         task["verification_steps"] = [
-            step.replace("{name}", name) for step in item["verification_steps"]
+            fill_name(step, name) for step in item["verification_steps"]
         ]
         task["verified_steps"] = []
     return task
