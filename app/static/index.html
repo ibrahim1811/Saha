@@ -298,16 +298,15 @@
     </section>
 
     <section class="view" id="view-daily" data-title="Görevler" hidden>
-      <header class="love-head">
-        <p class="love-name">🎯 Günlük görev</p>
+      <header class="love-head daily-head">
+        <p class="love-name">Günlük görev</p>
         <p class="love-status" id="daily-status">Her güne özel, gizli görevler</p>
       </header>
-      <h2 class="group">Bugünün görevin</h2>
-      <div class="block" id="daily-task">
+      <article class="task-card" id="daily-task" aria-live="polite">
         <p class="empty">Görev yükleniyor.</p>
-      </div>
-      <h2 class="group" id="daily-counter-title">Karşı tarafın durumu</h2>
-      <div class="block" id="daily-counter"></div>
+      </article>
+      <h2 class="group" id="daily-counter-title" hidden>Karşı taraf</h2>
+      <div class="block counter-card" id="daily-counter"></div>
     </section>
 
     <section class="view" id="view-me" data-title="Benim" hidden>

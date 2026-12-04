@@ -509,64 +509,97 @@
     renderDailyTasks(data);
   }
 
+  const DAILY_STATUS = {
+    pending: { label: "Devam ediyor", tone: "open" },
+    completed: { label: "Tamamlandı", tone: "done" },
+    failed: { label: "Yapılamadı", tone: "miss" },
+    penalty: { label: "Ceza seçildi", tone: "miss" },
+  };
+
+  function ring(percent, size = 64) {
+    const r = 15.5;
+    const c = 2 * Math.PI * r;
+    const p = Math.max(0, Math.min(100, Number(percent) || 0));
+    return `<svg class="ring" viewBox="0 0 36 36" width="${size}" height="${size}" role="img" aria-label="İlerleme yüzde ${p}">
+      <circle class="ring-track" cx="18" cy="18" r="${r}"/>
+      <circle class="ring-fill" cx="18" cy="18" r="${r}" stroke-dasharray="${(c * p) / 100} ${c}"/>
+      <text x="18" y="18">%${p}</text>
+    </svg>`;
+  }
+
+  function dailyTimeLeft() {
+    const now = new Date(new Date().toLocaleString("en-US", { timeZone: TZ }));
+    const minutes = (23 - now.getHours()) * 60 - now.getMinutes();
+    if (minutes <= 0) return "";
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return h ? `23:00'e ${h} sa ${m} dk` : `23:00'e ${m} dk`;
+  }
+
   function renderDailyTasks(data) {
     const task = data.task;
+    const counterTitle = $("daily-counter-title");
     if (!task) {
-      $("daily-status").textContent = "Görev saati 07:00–23:00";
-      $("daily-task").innerHTML = '<p class="empty">Günlük görevler 07:00’de başlar ve 23:00’te sona erer.</p>';
+      $("daily-status").textContent = "Görevler 07:00–23:00 arasında";
+      $("daily-task").innerHTML = '<p class="task-text">Bugünün görevi saat 07:00’de burada olacak.</p><p class="task-note">Görevi bitirmek için 23:00’e kadar vaktin olur.</p>';
       $("daily-counter").innerHTML = "";
-      $("daily-counter-title").hidden = true;
+      $("daily-counter").hidden = true;
+      counterTitle.hidden = true;
       return;
     }
-    const hasVerification = Array.isArray(task.verification_steps) && task.verification_steps.length > 0;
-    const progress = Number(task.progress_percent || 0);
-    $("daily-counter-title").hidden = false;
-    const statusText = task.status === "completed" ? "✅ Tamamlandı" : task.status === "failed" ? "😔 Yapamadı" : task.status === "penalty" ? "🎁 Ceza seçildi" : hasVerification ? "🔎 Karşı taraf ilerlemeyi doğruluyor" : "🎯 Bekliyor";
-    $("daily-status").textContent = `${data.today} · ${task.theme}`;
-    $("daily-task").innerHTML = `
-      <p class="love-lines">${esc(task.text)}</p>
-      <p class="foot">${statusText}</p>
-      ${hasVerification ? `
-        <div class="daily-progress">
-          <span>Karşı tarafın doğruladığı ilerleme: %${progress}</span>
-          <progress max="100" value="${progress}"></progress>
-        </div>` : ""}
-      ${task.status === "pending" && !hasVerification ? `
-        <div class="daily-actions">
-          <button type="button" class="btn btn-primary" data-daily-action="complete">Yaptım</button>
-          <button type="button" class="btn" data-daily-action="fail">Yapamadım</button>
-        </div>` : ""}
-    `;
+    const steps = Array.isArray(task.verification_steps) ? task.verification_steps : [];
+    const status = DAILY_STATUS[task.status] || DAILY_STATUS.pending;
+    const left = task.status === "pending" && data.available ? dailyTimeLeft() : "";
+    $("daily-status").textContent = fmtDate(data.today + "T12:00:00+03:00");
+
+    let own = `<div class="pills"><span class="pill pill-theme">${esc(task.theme)}</span>${left ? `<span class="pill">${left}</span>` : ""}</div>`;
+    own += `<p class="task-text">${esc(task.text)}</p>`;
+    own += `<div class="task-state">${steps.length ? ring(task.progress_percent) : ""}<div><span class="pill pill-${status.tone}">${status.label}</span>`;
+    if (steps.length && task.status === "pending") own += `<p class="task-note">İlerlemeni karşı taraf işaretliyor.</p>`;
+    if (task.status === "failed") own += `<p class="task-note">Karşı taraf sana bir ceza seçecek.</p>`;
+    own += "</div></div>";
+    if (task.status === "penalty" && task.penalty) own += `<div class="penalty-box"><span>Cezan</span><p>${esc(task.penalty)}</p></div>`;
+    if (task.status === "pending" && !steps.length && data.available) {
+      own += `<div class="daily-actions">
+        <button type="button" class="btn btn-pill btn-primary" data-daily-action="complete">Yaptım</button>
+        <button type="button" class="btn btn-pill btn-quiet" data-daily-action="fail">Yapamadım</button>
+      </div>`;
+    }
+    $("daily-task").innerHTML = own;
 
     const counter = data.partner || data.owner;
-    if (!counter) {
-      $("daily-counter").innerHTML = '<p class="empty">Karşı tarafın görev metni gizli.</p>';
-      return;
-    }
-    let html = `<p class="love-lines">${esc(counter.name)} · ${counter.status === "completed" ? "Görevini tamamladı ✅" : counter.status === "failed" ? "Görevini yapamadı 😔" : counter.status === "penalty" ? "Cezayı kabul etti" : "Görev bekliyor 🎯"}</p>`;
-    if (Array.isArray(counter.verification_steps) && counter.verification_steps.length) {
-      const target = state.role === "owner" ? "partner" : "owner";
+    $("daily-counter").hidden = !counter;
+    counterTitle.hidden = !counter;
+    if (!counter) return;
+    const target = state.role === "owner" ? "partner" : "owner";
+    const cStatus = DAILY_STATUS[counter.status] || DAILY_STATUS.pending;
+    const cSteps = Array.isArray(counter.verification_steps) ? counter.verification_steps : [];
+    let html = `<div class="counter-head">
+      <span class="avatar" aria-hidden="true">${esc((counter.name || "?").charAt(0))}</span>
+      <div class="counter-who"><p class="item-title">${esc(counter.name)}</p><span class="pill pill-${cStatus.tone}">${cStatus.label}</span></div>
+      ${cSteps.length ? ring(counter.progress_percent, 48) : ""}
+    </div>`;
+    if (cSteps.length) {
       const canVerify = data.available && ["pending", "completed"].includes(counter.status);
       const checked = new Set(counter.verified_steps || []);
-      html += `<p class="foot">Doğrulanacak görev: ${esc(counter.text)}</p>`;
-      html += `<p class="foot">İlerleme: %${Number(counter.progress_percent || 0)}</p>`;
+      html += `<p class="task-note">${esc(counter.text)}</p>`;
       html += `<div class="daily-verification" data-daily-verify-form>`;
-      counter.verification_steps.forEach((step, index) => {
-        html += `<label><input type="checkbox" data-daily-step="${index}" ${checked.has(index) ? "checked" : ""} ${canVerify ? "" : "disabled"}><span>${esc(step)}</span></label>`;
+      cSteps.forEach((step, index) => {
+        html += `<label class="check-pill"><input type="checkbox" data-daily-step="${index}" ${checked.has(index) ? "checked" : ""} ${canVerify ? "" : "disabled"}><span>${esc(step)}</span></label>`;
       });
-      if (canVerify) {
-        html += `<button type="button" class="btn btn-primary" data-daily-verify="${target}">İlerlemeyi kaydet</button>`;
-      }
+      if (canVerify) html += `<button type="button" class="btn btn-pill btn-primary" data-daily-verify="${target}">İlerlemeyi kaydet</button>`;
       html += "</div>";
+    } else if (counter.status === "pending") {
+      html += `<p class="task-note">Görevi sana gizli. Bitirince burada görünecek.</p>`;
     }
     if (counter.status === "failed" && counter.penalty_options) {
-      html += '<p class="foot">Karşı taraf için bir ceza seç:</p><div class="daily-penalties">';
+      html += '<p class="task-note">Bir ceza seç, ona hemen bildirilecek:</p><div class="daily-penalties">';
       counter.penalty_options.forEach((text, index) => {
-        html += `<button type="button" class="btn" data-daily-penalty="${index}" data-daily-target="${state.role === "owner" ? "partner" : "owner"}">${esc(text)}</button>`;
+        html += `<button type="button" class="penalty-option" data-daily-penalty="${index}" data-daily-target="${target}">${esc(text)}</button>`;
       });
       html += "</div>";
     } else if (counter.penalty) {
-      html += `<p class="foot">Ceza: ${esc(counter.penalty)}</p>`;
+      html += `<div class="penalty-box"><span>Seçtiğin ceza</span><p>${esc(counter.penalty)}</p></div>`;
     }
     $("daily-counter").innerHTML = html;
   }
